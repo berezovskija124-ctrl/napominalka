@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ru" data-palette="graphite">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Напоминалка</title>
+  <meta name="claude:search" content="Мобильное приложение-напоминалка с заметками. Человек добавляет напоминания с повтором по дням недели, каждый месяц, каждый год или через интервал, смотрит их по дням на полоске недели из маленьких блоков и ведёт заметки. Тёмный интерфейс с нижней панелью вкладок и выбором цветовой темы, похож на приложения «Напоминания» и «Заметки».">
+  <meta name="description" content="Напоминания с уведомлениями и заметки: повтор по дням недели, каждый месяц, каждый год или через интервал.">
+  <meta name="theme-color" content="#16171a" id="metaTheme">
+  <script>
+    (function () {
+      var p = 'graphite';
+      try { p = (JSON.parse(localStorage.getItem('napominalka:settings:v1') || '{}').palette) || p; } catch (e) {}
+      document.documentElement.setAttribute('data-palette', p);
+    })();
+  </script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Напоминалка">
+  <link rel="preload" href="fonts/golos-text-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- Напоминания -->
+    <section class="screen" data-screen="rem" aria-labelledby="remTitle">
+      <header class="bar">
+        <h1 class="title" id="remTitle">Напоминания</h1>
+        <p class="subtitle" id="nextLine"></p>
+      </header>
+
+      <div id="banner" class="banner" hidden></div>
+
+      <div class="segmented" role="tablist" aria-label="Вид">
+        <button type="button" role="tab" data-view="days" aria-selected="true">По дням</button>
+        <button type="button" role="tab" data-view="all" aria-selected="false">Все</button>
+      </div>
+
+      <div id="viewDays">
+        <div class="week">
+          <div class="week-head">
+            <span class="week-month" id="weekMonth"></span>
+            <button type="button" class="pill-btn" id="todayBtn" hidden>Сегодня</button>
+            <button type="button" class="icon-btn" id="prevWeek" aria-label="Предыдущая неделя">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="nextWeek" aria-label="Следующая неделя">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+          <div class="week-days" id="weekDays" role="tablist" aria-label="Дни недели"></div>
+        </div>
+
+        <h2 class="day-title" id="dayTitle"></h2>
+        <ul class="group" id="agenda"></ul>
+        <div class="empty" id="agendaEmpty" hidden>
+          <p>На этот день ничего нет</p>
+          <button type="button" class="btn" data-add-day>Добавить на этот день</button>
+        </div>
+      </div>
+
+      <div id="viewAll" hidden>
+        <ul class="group" id="allList"></ul>
+        <div class="empty" id="allEmpty" hidden>
+          <p>Напоминаний пока нет</p>
+          <button type="button" class="btn" data-add-day>Добавить напоминание</button>
+        </div>
+        <button type="button" class="text-btn" id="clearPast" hidden>Удалить прошедшие</button>
+      </div>
+    </section>
+
+    <!-- Заметки -->
+    <section class="screen" data-screen="notes" aria-labelledby="notesTitle" hidden>
+      <header class="bar">
+        <h1 class="title" id="notesTitle">Заметки</h1>
+        <p class="subtitle" id="notesCount"></p>
+      </header>
+      <label class="search" id="searchWrap">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+        <input type="search" id="noteSearch" placeholder="Поиск по заметкам" autocomplete="off" aria-label="Поиск по заметкам">
+      </label>
+      <ul class="notes" id="notesList"></ul>
+      <div class="empty" id="notesEmpty" hidden>
+        <p id="notesEmptyText">Заметок пока нет</p>
+        <button type="button" class="btn" id="notesEmptyBtn">Новая заметка</button>
+      </div>
+    </section>
+
+    <!-- Настройки -->
+    <section class="screen" data-screen="options" aria-labelledby="optTitle" hidden>
+      <header class="bar">
+        <h1 class="title" id="optTitle">Настройки</h1>
+      </header>
+
+      <h2 class="group-title">Тема</h2>
+      <div class="palettes" id="palettes" role="radiogroup" aria-label="Тема оформления"></div>
+
+      <h2 class="group-title">Уведомления</h2>
+      <div class="group">
+        <div class="row">
+          <span class="row-text"><span class="row-label">Уведомления</span><span class="row-sub" id="permStatus"></span></span>
+          <button type="button" class="btn btn-sm" id="permAction" hidden>Включить</button>
+        </div>
+        <div class="row">
+          <label class="row-label" for="soundToggle">Звук</label>
+          <input type="checkbox" class="switch" id="soundToggle" role="switch">
+        </div>
+        <div class="row">
+          <span class="row-label">Проверка</span>
+          <button type="button" class="btn btn-sm" id="testBtn">Прислать через 5 с</button>
+        </div>
+      </div>
+
+      <h2 class="group-title">Приложение</h2>
+      <div class="group">
+        <div class="row">
+          <span class="row-text"><span class="row-label">На экран телефона</span><span class="row-sub" id="installHint"></span></span>
+          <button type="button" class="btn btn-sm" id="installBtn" hidden>Установить</button>
+        </div>
+      </div>
+
+      <h2 class="group-title">Резервная копия</h2>
+      <div class="group">
+        <div class="row row-wrap">
+          <span class="row-label">Сохранить</span>
+          <span class="row-actions">
+            <button type="button" class="btn btn-sm" id="exportBtn">Скачать файл</button>
+            <button type="button" class="btn btn-sm" id="copyBtn">Скопировать текст</button>
+          </span>
+        </div>
+        <div class="row row-wrap">
+          <span class="row-label">Восстановить</span>
+          <span class="row-actions">
+            <button type="button" class="btn btn-sm" id="importBtn">Загрузить файл</button>
+            <button type="button" class="btn btn-sm" id="pasteBtn">Вставить текст</button>
+          </span>
+        </div>
+      </div>
+      <p class="group-note">Напоминания и заметки хранятся только на этом устройстве. Копия нужна, чтобы перенести их на другое.</p>
+
+      <details class="help">
+        <summary>Как работают уведомления</summary>
+        <div class="help-body">
+          <p>Приложение само следит за временем и показывает уведомление, пока оно открыто, даже свёрнутым или в фоне. Если закрыть его совсем, уведомления не придут.</p>
+          <p>Если телефон или компьютер спал, после возвращения придёт уведомление «Пропущено» (за последние 12 часов).</p>
+          <ul>
+            <li>Установите приложение на экран телефона: так его проще держать открытым.</li>
+            <li>Android и Chrome: меню браузера → «Добавить на главный экран» или «Установить приложение».</li>
+            <li>iPhone и iPad: «Поделиться» → «На экран «Домой»», затем открывайте с этой иконки. Иначе iOS не разрешает уведомления.</li>
+            <li>Chrome на компьютере: Настройки → Производительность → «Всегда оставлять активными» → добавьте этот сайт.</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <button type="button" class="fab" id="fab" aria-label="Новое напоминание">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+
+    <nav class="tabbar" aria-label="Разделы">
+      <button type="button" data-tab="rem" aria-current="page">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+        <span>Напоминания</span>
+      </button>
+      <button type="button" data-tab="notes">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>
+        <span>Заметки</span>
+      </button>
+      <button type="button" data-tab="options">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg>
+        <span>Настройки</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="alerts" class="alerts" aria-live="assertive"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- Редактор напоминания -->
+  <dialog id="editor" class="sheet" aria-labelledby="formTitle">
+    <form id="form" class="sheet-inner" novalidate>
+      <div class="sheet-bar">
+        <button type="button" class="bar-btn" data-close>Отмена</button>
+        <h2 class="sheet-title" id="formTitle">Новое напоминание</h2>
+        <button type="submit" class="bar-btn bar-btn-accent">Сохранить</button>
+      </div>
+
+      <div class="sheet-body">
+        <div class="field">
+          <label for="fTitle">Что напомнить</label>
+          <input id="fTitle" type="text" maxlength="120" autocomplete="off" placeholder="Например, позвонить маме">
+        </div>
+
+        <div class="field">
+          <label for="fNote">Подробности</label>
+          <textarea id="fNote" rows="2" maxlength="500" placeholder="Необязательно"></textarea>
+        </div>
+
+        <fieldset class="field">
+          <legend>Повторять</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="repeat" value="once"><span>Один раз</span></label>
+            <label class="chip"><input type="radio" name="repeat" value="daily"><span>Каждый день</span></label>
+            <label class="chip"><input type="radio" name="repeat" value="weekly"><span>По дням недели</span></label>
+            <label class="chip"><input type="radio" name="repeat" value="monthly"><span>Каждый месяц</span></label>
+            <label class="chip"><input type="radio" name="repeat" value="yearly"><span>Каждый год</span></label>
+            <label class="chip"><input type="radio" name="repeat" value="interval"><span>Интервал</span></label>
+          </div>
+        </fieldset>
+
+        <div class="field" data-for="once">
+          <label for="fDate">Дата</label>
+          <input id="fDate" type="date">
+        </div>
+
+        <fieldset class="field" data-for="weekly">
+          <legend>Дни недели</legend>
+          <div class="dayblocks" id="dayBlocks"></div>
+          <div class="quick">
+            <button type="button" class="pill-btn" data-days="1,2,3,4,5">Будни</button>
+            <button type="button" class="pill-btn" data-days="0,6">Выходные</button>
+            <button type="button" class="pill-btn" data-days="0,1,2,3,4,5,6">Все</button>
+          </div>
+        </fieldset>
+
+        <div class="field" data-for="monthly">
+          <label for="fDom">Число месяца</label>
+          <select id="fDom" class="narrow"></select>
+          <p class="hint">Если в месяце меньше дней, напомню в последний день.</p>
+        </div>
+
+        <fieldset class="field" data-for="yearly">
+          <legend>День и месяц</legend>
+          <div class="inline">
+            <select id="fYDay" class="narrow" aria-label="День"></select>
+            <select id="fYMonth" aria-label="Месяц"></select>
+          </div>
+        </fieldset>
+
+        <div class="field" data-for="interval">
+          <label for="fEvery">Каждые</label>
+          <div class="inline">
+            <input id="fEvery" type="number" min="1" max="999" step="1" inputmode="numeric" class="narrow">
+            <select id="fUnit" aria-label="Единица интервала">
+              <option value="minutes">минут</option>
+              <option value="hours">часов</option>
+              <option value="days">дней</option>
+              <option value="weeks">недель</option>
+            </select>
+          </div>
+          <label for="fStart" class="sub-label">Начиная с</label>
+          <input id="fStart" type="datetime-local">
+        </div>
+
+        <fieldset class="field" data-for="times">
+          <legend>Время</legend>
+          <div class="times" id="times"></div>
+          <button type="button" class="pill-btn" id="addTime">Ещё время</button>
+        </fieldset>
+
+        <div class="field">
+          <label for="fLead">Когда напомнить</label>
+          <select id="fLead">
+            <option value="0">В момент события</option>
+            <option value="5">За 5 минут</option>
+            <option value="10">За 10 минут</option>
+            <option value="15">За 15 минут</option>
+            <option value="30">За 30 минут</option>
+            <option value="60">За час</option>
+            <option value="120">За 2 часа</option>
+            <option value="1440">За день</option>
+          </select>
+        </div>
+
+        <p class="form-error" id="formError" role="alert"></p>
+        <button type="button" class="danger-btn" id="delBtn" hidden>Удалить напоминание</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Редактор заметки -->
+  <dialog id="noteEditor" class="sheet sheet-note" aria-label="Заметка">
+    <div class="sheet-inner">
+      <div class="sheet-bar sheet-bar-note">
+        <button type="button" class="bar-btn bar-btn-accent" id="noteDone">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          Готово
+        </button>
+        <span class="spacer"></span>
+        <button type="button" class="icon-btn" id="notePin" aria-pressed="false" aria-label="Закрепить заметку">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.5h6l-.8 5.5 3.3 3v2h-11v-2l3.3-3z"/><path d="M12 14v6.5"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="noteRemind" aria-label="Сделать напоминание из заметки">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="noteDelete" aria-label="Удалить заметку">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg>
+        </button>
+      </div>
+      <div class="note-body">
+        <input id="nTitle" class="note-title-input" type="text" maxlength="120" placeholder="Заголовок" autocomplete="off" aria-label="Заголовок">
+        <textarea id="nText" class="note-text-input" placeholder="Текст заметки" aria-label="Текст заметки"></textarea>
+        <p class="note-stamp" id="nStamp"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Подтверждение -->
+  <dialog id="confirmDlg" class="confirm" aria-labelledby="confirmText">
+    <p id="confirmText"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn" id="confirmNo">Отмена</button>
+      <button type="button" class="btn btn-accent" id="confirmYes">Да</button>
+    </div>
+  </dialog>
+
+  <!-- Вставка резервной копии текстом -->
+  <dialog id="pasteDlg" class="confirm" aria-labelledby="pasteTitle">
+    <p id="pasteTitle">Вставьте текст, который вы скопировали кнопкой «Скопировать текст».</p>
+    <textarea id="pasteText" rows="6" aria-label="Текст резервной копии"></textarea>
+    <div class="confirm-actions">
+      <button type="button" class="btn" id="pasteNo">Отмена</button>
+      <button type="button" class="btn btn-accent" id="pasteYes">Восстановить</button>
+    </div>
+  </dialog>
+
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+
+  <script src="schedule.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
