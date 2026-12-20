@@ -294,7 +294,8 @@
   function whenText(occ, now) {
     const nowD = new Date(now);
     const diff = occ.getTime() - now;
-    if (diff >= MINUTE) return cap(relative(diff)) + ', в ' + fmtTime(occ);
+    // +30 секунд: уведомление приходит чуть позже расчётного момента, округляем до ближайшей минуты
+    if (diff >= MINUTE) return cap(relative(diff + 30000)) + ', в ' + fmtTime(occ);
     if (diff < -2 * MINUTE) {
       const day = sameDay(occ, nowD) ? '' : fmtDay(occ, nowD) + ' ';
       return 'Пропущено: было ' + day + 'в ' + fmtTime(occ);

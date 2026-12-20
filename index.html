@@ -110,11 +110,48 @@
           <label class="row-label" for="soundToggle">Звук</label>
           <input type="checkbox" class="switch" id="soundToggle" role="switch">
         </div>
-        <div class="row">
+        <div class="row row-wrap">
           <span class="row-label">Проверка</span>
-          <button type="button" class="btn btn-sm" id="testBtn">Прислать через 5 с</button>
+          <span class="row-actions">
+            <button type="button" class="btn btn-sm" id="testBtn">Через 5 с</button>
+            <button type="button" class="btn btn-sm" id="testServerNow" hidden>С сервера сейчас</button>
+            <button type="button" class="btn btn-sm" id="testServerLater" hidden>С сервера через минуту</button>
+          </span>
         </div>
       </div>
+
+      <h2 class="group-title">Сервер уведомлений</h2>
+      <div class="group">
+        <div class="row row-col">
+          <label class="row-label" for="serverUrl">Адрес сервера</label>
+          <input id="serverUrl" class="row-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://napominalka-push.….workers.dev">
+        </div>
+        <div class="row row-wrap">
+          <span class="row-text"><span class="row-label">Статус</span><span class="row-sub" id="pushStatus">Не подключён</span></span>
+          <span class="row-actions">
+            <button type="button" class="btn btn-sm btn-accent" id="pushConnect">Подключить</button>
+            <button type="button" class="btn btn-sm" id="pushDisconnect" hidden>Отключить</button>
+          </span>
+        </div>
+      </div>
+      <p class="group-note">Сервер нужен, чтобы напоминания приходили, когда приложение закрыто. На iPhone без него уведомления в фоне не приходят.</p>
+
+      <details class="help" id="serverHelp">
+        <summary>Как бесплатно создать сервер (около 10 минут)</summary>
+        <div class="help-body">
+          <ol>
+            <li>Зарегистрируйтесь на <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>. Это бесплатно, карта не нужна.</li>
+            <li>Создайте базу: <b>Storage &amp; databases → D1 SQL database → Create database</b>, имя <b>napominalka</b>.</li>
+            <li>Создайте воркер: <b>Compute → Workers &amp; Pages → Create</b>, шаблон <b>Hello world</b>, имя <b>napominalka-push</b>, затем <b>Deploy</b>.</li>
+            <li>Нажмите <b>Edit code</b>, удалите весь код и вставьте файл <a id="workerLink" href="server/worker.js" target="_blank" rel="noopener">server/worker.js</a> целиком. Нажмите <b>Deploy</b>.</li>
+            <li>Подключите базу к воркеру: <b>Settings → Bindings → Add → D1 database</b>, Variable name <b>DB</b>, база <b>napominalka</b>.</li>
+            <li>Включите расписание: <b>Settings → Trigger events → Add → Cron Triggers</b>, выражение <b>* * * * *</b> (каждую минуту). Оно может заработать через 15 минут.</li>
+            <li>Откройте адрес воркера (заканчивается на <b>workers.dev</b>). Должна появиться надпись «Сервер Напоминалки работает».</li>
+            <li>Скопируйте этот адрес, вставьте его в поле выше и нажмите «Подключить».</li>
+          </ol>
+          <p>На iPhone подключайте из приложения, открытого с экрана «Домой». Каждое устройство подключается отдельно.</p>
+        </div>
+      </details>
 
       <h2 class="group-title">Приложение</h2>
       <div class="group">

@@ -50,6 +50,8 @@
   let editingId = null;
   let noteState = { id: null, pinned: false };
   let noteTimer = null;
+  let pushState = { kind: 'off', text: '' };
+  let syncTimer = null;
 
   /* ---------- Даты ---------- */
 
@@ -83,7 +85,11 @@
       renderBanner();
     }
   }
-  function saveEvents() { writeList(KEYS.events, events); }
+  // skipSync: true, когда меняется только служебная отметка «уже показано»
+  function saveEvents(skipSync) {
+    writeList(KEYS.events, events);
+    if (!skipSync) queueSync();
+  }
   function saveNotes() { writeList(KEYS.notes, notes); }
 
   function saveSettings() {
@@ -145,7 +151,7 @@
       }
     }
     if (fired.length) {
-      saveEvents();
+      saveEvents(true);
       fired.forEach(([ev, due]) => fire(ev, due, now));
       render();
     }
@@ -154,7 +160,8 @@
   function fire(ev, occ, now) {
     const when = S.whenText(occ, now);
     const body = ev.note ? when + '\n' + ev.note : when;
-    systemNotify(ev.title, {
+    // Если подключён сервер, системное уведомление пришлёт он, иначе было бы два одинаковых
+    if (!settings.pushOn) systemNotify(ev.title, {
       body,
       tag: ev.id + ':' + occ.getTime(),
       timestamp: occ.getTime(),
@@ -219,6 +226,200 @@
         tag: 'napominalka-enabled', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png',
       });
     }
+  }
+
+  /* ---------- Сервер уведомлений (push) ---------- */
+
+  function serverBase() { return String(settings.server || '').trim().replace(/\/+$/, ''); }
+
+  function normalizeUrl(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    try {
+      const u = new URL(s);
+      const local = /^(localhost|127\.0\.0\.1)$/.test(u.hostname);
+      if (u.protocol !== 'https:' && !local) return '';
+      return (u.origin + u.pathname).replace(/\/+$/, '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function pushCapable() {
+    return !inFrame && 'serviceWorker' in navigator && 'PushManager' in window && notifSupported;
+  }
+
+  function pushBlocker() {
+    if (inFrame) return 'В предпросмотре сервер не подключить. Откройте приложение на сайте GitHub Pages.';
+    if (isIOS() && !isStandalone()) return 'Сначала добавьте приложение на экран «Домой» (Поделиться → На экран «Домой») и откройте его с иконки.';
+    if (!pushCapable()) return 'Этот браузер не поддерживает push-уведомления.';
+    return '';
+  }
+
+  function b64uToBytes(str) {
+    let s = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function sameKey(buf, b64) {
+    if (!buf) return false;
+    const a = new Uint8Array(buf);
+    const b = b64uToBytes(b64);
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+  }
+
+  async function serverApi(path, body) {
+    const base = serverBase();
+    if (!base) throw new Error('укажите адрес сервера');
+    let res;
+    try {
+      res = await fetch(base + path, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { cache: 'no-store' });
+    } catch (e) {
+      throw new Error('сервер не отвечает, проверьте адрес и интернет');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || 'сервер ответил ошибкой ' + res.status);
+    return data;
+  }
+
+  function swReady(ms) {
+    return Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('сервис-воркер не запустился, обновите страницу')), ms || 8000)),
+    ]);
+  }
+
+  function setPush(kind, text) {
+    pushState = { kind, text };
+    renderPush();
+  }
+
+  function cronStatus(data) {
+    const t = S.fmtTime(new Date());
+    if (!data.lastCron) {
+      return ['warn', 'Подключён, но сервер ещё ни разу не проверял расписание. Добавьте в Cloudflare Cron Trigger «* * * * *»: он может заработать через 15 минут.'];
+    }
+    const ago = Math.round((data.now - data.lastCron) / 60000);
+    if (ago > 3) return ['warn', 'Подключён, но сервер не проверял расписание ' + ago + ' мин. Проверьте Cron Trigger в Cloudflare.'];
+    return ['ok', 'Подключён, напоминания отправлены на сервер в ' + t + '. Они придут, даже если закрыть приложение.'];
+  }
+
+  async function syncServer(givenSub) {
+    if (!settings.pushOn || !serverBase() || !pushCapable()) return;
+    const reg = await swReady();
+    const sub = givenSub || await reg.pushManager.getSubscription();
+    if (!sub) throw new Error('подписка на уведомления пропала, нажмите «Подключить»');
+    const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
+    const data = await serverApi('/sync', { device: settings.device, subscription: sub.toJSON(), tz, events: readEvents() });
+    settings.lastSync = Date.now();
+    saveSettings();
+    const [kind, text] = cronStatus(data);
+    setPush(kind, text);
+    return data;
+  }
+
+  function queueSync() {
+    if (!settings.pushOn) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncServer().catch(e => setPush('error', 'Не удалось отправить напоминания на сервер: ' + e.message + '.'));
+    }, 700);
+  }
+
+  async function connectPush() {
+    unlockAudio();
+    const blocker = pushBlocker();
+    if (blocker) return setPush('error', blocker);
+    const url = normalizeUrl($('#serverUrl').value);
+    if (!url) return setPush('error', 'Вставьте адрес сервера. Он начинается с https:// и заканчивается на workers.dev.');
+    settings.server = url;
+    saveSettings();
+    $('#serverUrl').value = url;
+
+    // iOS разрешает спросить про уведомления только сразу после нажатия, поэтому это первый шаг
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch (e) { perm = await new Promise(r => Notification.requestPermission(r)); }
+    }
+    if (perm !== 'granted') {
+      render();
+      return setPush('error', 'Уведомления не разрешены. Разрешите их в настройках телефона (Настройки → Уведомления → Напоминалка) и нажмите «Подключить» снова.');
+    }
+
+    setPush('busy', 'Подключаю…');
+    try {
+      const info = await serverApi('/key');
+      const reg = await swReady();
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub.options && sub.options.applicationServerKey, info.publicKey)) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(info.publicKey) });
+      if (!settings.device) settings.device = 'dev-' + newId().replace(/[^\w-]/g, '');
+      settings.pushOn = true;
+      saveSettings();
+      await syncServer(sub);
+      toast('Сервер подключён');
+    } catch (e) {
+      setPush('error', 'Не получилось подключить: ' + e.message + '.');
+    }
+    render();
+  }
+
+  async function disconnectPush() {
+    if (!(await askConfirm('Отключить сервер? Напоминания перестанут приходить, когда приложение закрыто.', 'Отключить'))) return;
+    try { await serverApi('/forget', { device: settings.device }); } catch (e) { /* сервер мог быть удалён */ }
+    try {
+      const reg = await swReady(3000);
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+    } catch (e) { /* не важно */ }
+    settings.pushOn = false;
+    saveSettings();
+    setPush('off', '');
+    render();
+  }
+
+  async function testServer(delay) {
+    try {
+      await syncServer();
+      await serverApi('/test', { device: settings.device, delay });
+      toast(delay ? 'Уведомление придёт через 1–2 минуты. Закройте приложение, чтобы проверить.' : 'Отправлено. Уведомление придёт через пару секунд.');
+    } catch (e) {
+      setPush('error', 'Проверка не удалась: ' + e.message + '.');
+      toast('Проверка не удалась');
+    }
+  }
+
+  function renderPush() {
+    const input = $('#serverUrl');
+    if (document.activeElement !== input) input.value = settings.server || '';
+    const el = $('#pushStatus');
+    let kind = pushState.kind;
+    let text = pushState.text;
+    if (!settings.pushOn && kind !== 'error' && kind !== 'busy') {
+      const blocker = pushBlocker();
+      kind = blocker ? 'warn' : 'off';
+      text = blocker || 'Не подключён';
+    } else if (settings.pushOn && !text) {
+      kind = 'ok';
+      text = 'Подключён';
+    }
+    el.textContent = text;
+    el.className = 'row-sub' + (kind === 'ok' ? ' is-ok' : kind === 'warn' ? ' is-warn' : kind === 'error' ? ' is-error' : '');
+    $('#pushConnect').textContent = settings.pushOn ? 'Переподключить' : 'Подключить';
+    $('#pushConnect').disabled = kind === 'busy';
+    $('#pushDisconnect').hidden = !settings.pushOn;
+    $('#testServerNow').hidden = !settings.pushOn;
+    $('#testServerLater').hidden = !settings.pushOn;
   }
 
   /* ---------- Звук ---------- */
@@ -385,10 +586,14 @@
     } else if (perm === 'frame') {
       html = '<p><b>Это предпросмотр.</b> Системные уведомления здесь не работают, поэтому напоминания появятся на этой странице со звуком. На GitHub Pages придут и обычные уведомления.</p>' +
         '<button type="button" class="btn btn-sm" data-dismiss>Понятно</button>';
+    } else if (isIOS() && !isStandalone()) {
+      html = '<p><b>На iPhone уведомления работают только из приложения на экране «Домой».</b> Нажмите «Поделиться» → «На экран «Домой»», откройте приложение с иконки и подключите сервер в Настройках.</p><button type="button" class="btn btn-sm" data-dismiss>Понятно</button>';
+    } else if (pushCapable() && !settings.pushOn && (isIOS() || perm === 'granted')) {
+      html = '<p><b>Чтобы напоминания приходили, когда приложение закрыто</b>, подключите сервер уведомлений.</p>' +
+        '<button type="button" class="btn btn-sm btn-accent" data-goto="options">Открыть настройки</button>' +
+        '<button type="button" class="btn btn-sm" data-dismiss>Позже</button>';
     } else if (perm === 'unsupported') {
-      html = isIOS() && !isStandalone()
-        ? '<p><b>На iPhone уведомления работают только из приложения на экране «Домой».</b> Нажмите «Поделиться» → «На экран «Домой»» и откройте его оттуда.</p><button type="button" class="btn btn-sm" data-dismiss>Понятно</button>'
-        : '<p><b>Этот браузер не показывает уведомления.</b> Напоминания будут появляться на этой странице.</p><button type="button" class="btn btn-sm" data-dismiss>Понятно</button>';
+      html = '<p><b>Этот браузер не показывает уведомления.</b> Напоминания будут появляться на этой странице.</p><button type="button" class="btn btn-sm" data-dismiss>Понятно</button>';
     } else if (perm === 'default') {
       html = '<p><b>Включите уведомления</b>, чтобы напоминания приходили, даже когда приложение свёрнуто.</p>' +
         '<button type="button" class="btn btn-sm btn-accent" data-perm>Включить</button>';
@@ -570,6 +775,7 @@
     else hint = 'Меню браузера → «Установить приложение» или «Добавить на главный экран»';
     $('#installHint').textContent = hint;
     $('#installBtn').hidden = !installPrompt;
+    renderPush();
   }
 
   /* ---------- Вкладки ---------- */
@@ -1035,6 +1241,15 @@
       if (noteBtn) { openNote(noteBtn.getAttribute('data-note')); return; }
       if (t.closest('[data-add-day]')) { openEditor(null, null, view === 'days' ? selected : null); return; }
       if (t.closest('[data-perm]')) { askPermission(); return; }
+      const go = t.closest('[data-goto]');
+      if (go) {
+        setTab(go.getAttribute('data-goto'));
+        const help = $('#serverHelp');
+        if (help && !settings.server) help.open = true;
+        const input = $('#serverUrl');
+        if (input) input.scrollIntoView({ block: 'center' });
+        return;
+      }
       if (t.closest('[data-dismiss]')) {
         bannerDismissed = true;
         try { sessionStorage.setItem('napominalka:banner', '1'); } catch (err) { /* ничего */ }
@@ -1131,6 +1346,18 @@
       if (settings.sound) { unlockAudio(); chime(); }
     });
     $('#permAction').addEventListener('click', askPermission);
+    $('#pushConnect').addEventListener('click', connectPush);
+    $('#pushDisconnect').addEventListener('click', disconnectPush);
+    $('#testServerNow').addEventListener('click', () => testServer(0));
+    $('#testServerLater').addEventListener('click', () => testServer(60));
+    $('#serverUrl').addEventListener('change', e => {
+      const url = normalizeUrl(e.target.value);
+      if (url && url !== settings.server) {
+        settings.server = url;
+        saveSettings();
+        e.target.value = url;
+      }
+    });
     $('#testBtn').addEventListener('click', async () => {
       unlockAudio();
       if (permission() === 'default') await askPermission();
@@ -1188,7 +1415,13 @@
     document.addEventListener('keydown', unlockAudio);
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) { stopFlash(); runTick(); render(); }
+      if (!document.hidden) {
+        stopFlash();
+        runTick();
+        render();
+        // Раз в 10 минут обновляем данные на сервере, когда приложение открывают
+        if (settings.pushOn && Date.now() - (settings.lastSync || 0) > 10 * 60000) queueSync();
+      }
     });
     window.addEventListener('focus', () => { stopFlash(); runTick(); });
     window.addEventListener('storage', e => {
@@ -1232,6 +1465,11 @@
       }
     }
     registerHot();
+
+    if (settings.pushOn && pushCapable() && serverBase()) {
+      setPush('busy', 'Проверяю связь с сервером…');
+      syncServer().catch(e => setPush('error', 'Нет связи с сервером: ' + e.message + '.'));
+    }
 
     runTick();
     setInterval(runTick, TICK_MS);

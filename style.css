@@ -26,6 +26,7 @@
   --text: #ececee; --text-2: #9d9ea7;
   --accent: #ff6b5b; --accent-soft: rgba(255, 107, 91, 0.16); --on-accent: #220a06;
   --weekend: #ff8a7a;
+  --ok: #5fd39a;
   color-scheme: dark;
 }
 [data-palette="midnight"] {
@@ -61,6 +62,7 @@
   --text: #1b1c1f; --text-2: #666972;
   --accent: #d03a2c; --accent-soft: rgba(208, 58, 44, 0.1); --on-accent: #ffffff;
   --weekend: #cc3426;
+  --ok: #1d7f46;
   color-scheme: light;
 }
 
@@ -502,3 +504,18 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; }
 .confirm p { margin: 0 0 1rem; font-size: 1rem; line-height: 1.45; }
 .confirm textarea { margin-bottom: 1rem; background: var(--bg); font-size: 0.85rem; }
 .confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+
+/* ---------- Сервер уведомлений ---------- */
+
+.row-col { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+.row-input {
+  width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem;
+  border: 1.5px solid transparent; border-radius: 10px;
+  background: var(--bg); font-size: 1rem; outline: none;
+}
+.row-input:focus { border-color: var(--accent); }
+.row-sub.is-ok { color: var(--ok, #5fd39a); }
+.row-sub.is-warn, .row-sub.is-error { color: var(--weekend); }
+.help-body ol { margin: 0.4rem 0; padding-left: 1.3rem; }
+.help-body a { color: var(--accent); }
+.help-body b { color: var(--text); font-weight: 600; }

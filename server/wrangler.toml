@@ -1,0 +1,13 @@
+# Для тех, кто разворачивает через командную строку (npx wrangler deploy).
+# Через сайт Cloudflare этот файл не нужен.
+name = "napominalka-push"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "napominalka"
+database_id = "ВСТАВЬТЕ_ID_БАЗЫ"   # npx wrangler d1 create napominalka покажет его
+
+[triggers]
+crons = ["* * * * *"]
