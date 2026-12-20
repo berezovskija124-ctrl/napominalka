@@ -304,7 +304,7 @@
   function cronStatus(data) {
     const t = S.fmtTime(new Date());
     if (!data.lastCron) {
-      return ['warn', 'Подключён, но сервер ещё ни разу не проверял расписание. Добавьте в Cloudflare Cron Trigger «* * * * *»: он может заработать через 15 минут.'];
+      return ['warn', 'Подключён, но сервер ещё ни разу не проверял расписание. Cloudflare включает его в течение 15 минут, подождите и нажмите «Переподключить». Если не помогло, проверьте Cron Trigger «* * * * *».'];
     }
     const ago = Math.round((data.now - data.lastCron) / 60000);
     if (ago > 3) return ['warn', 'Подключён, но сервер не проверял расписание ' + ago + ' мин. Проверьте Cron Trigger в Cloudflare.'];

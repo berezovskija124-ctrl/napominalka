@@ -1,0 +1,22 @@
+# Настройки сервера уведомлений для Cloudflare.
+# Нужен, если репозиторий подключён к Cloudflare (Workers & Pages → Import a repository).
+# При каждой сборке Cloudflare выкладывает server/worker.js, сам создаёт базу D1
+# и включает проверку расписания каждую минуту. Ничего менять не нужно.
+# Для сайта на GitHub Pages этот файл ни на что не влияет.
+
+name = "napominalka"            # Cloudflare сам подставит имя вашего воркера
+main = "server/worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true              # адрес вида https://ИМЯ.ВАШ-ПОДДОМЕН.workers.dev
+
+# База для напоминаний. ID не нужен: при первой сборке Cloudflare создаст её сам.
+[[d1_databases]]
+binding = "DB"
+
+# Проверять расписание каждую минуту
+[triggers]
+crons = ["* * * * *"]
+
+# Журнал работы сервера (Наблюдаемость в панели Cloudflare)
+[observability]
+enabled = true

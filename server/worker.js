@@ -744,7 +744,7 @@ async function handleStatus(req, env) {
 function statusPage(info) {
   const ago = info.lastCron ? Math.round((info.now - info.lastCron) / 60000) : null;
   const cron = ago === null
-    ? 'Расписание ещё ни разу не запускалось. Добавьте Cron Trigger «* * * * *» (Settings → Trigger events) и подождите до 15 минут.'
+    ? 'Расписание ещё ни разу не запускалось. Cloudflare включает его в течение 15 минут после сборки, подождите. Если не заработает, проверьте Cron Trigger «* * * * *» в Settings → Trigger events.'
     : ago <= 3 ? 'Расписание работает: последняя проверка ' + (ago < 1 ? 'меньше минуты' : ago + ' мин') + ' назад.'
       : 'Расписание не запускалось ' + ago + ' мин. Проверьте Cron Trigger «* * * * *».';
   return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
